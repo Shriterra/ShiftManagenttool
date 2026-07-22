@@ -1,0 +1,270 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Shift Management Tool",
+    "description": "AI-driven workforce shift scheduling. Manage employees, shifts, leave, and get AI-powered schedule analysis. Integrates with IBM Bob via MCP and can be registered as an IBM watsonx Orchestrate skill.",
+    "version": "2.0.0",
+    "x-ibm-skill-type": "api",
+    "x-ibm-skill-description": "Manage engineering team shift rosters: assign shifts, request leave, detect conflicts, and get AI schedule recommendations."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080",
+      "description": "Local development server"
+    }
+  ],
+  "tags": [
+    { "name": "Employees",     "description": "Team member management" },
+    { "name": "Shifts",        "description": "Shift slot management and assignment" },
+    { "name": "Rotation",      "description": "Fair rotation engine" },
+    { "name": "Leaves",        "description": "Leave request lifecycle" },
+    { "name": "watsonx.ai",    "description": "Granite-powered schedule analysis" },
+    { "name": "AI Optimization","description": "Conflict detection and workload analysis" },
+    { "name": "Security",      "description": "Audit trail" }
+  ],
+  "paths": {
+    "/employees": {
+      "get": {
+        "operationId": "listEmployees",
+        "summary": "List all employees",
+        "description": "Returns all active employees with optional filters by department and position.",
+        "tags": ["Employees"],
+        "parameters": [
+          { "name": "department", "in": "query", "schema": { "type": "string" } },
+          { "name": "position",   "in": "query", "schema": { "type": "string" }, "description": "L2 or L3" },
+          { "name": "is_active",  "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": { "description": "List of employees", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Employee" } } } } }
+        }
+      },
+      "post": {
+        "operationId": "createEmployee",
+        "summary": "Create a new employee",
+        "tags": ["Employees"],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmployeeCreate" } } } },
+        "responses": {
+          "200": { "description": "Created employee", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Employee" } } } }
+        }
+      }
+    },
+    "/employees/{employee_id}": {
+      "put": {
+        "operationId": "updateEmployee",
+        "summary": "Update employee details",
+        "tags": ["Employees"],
+        "parameters": [{ "name": "employee_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmployeeUpdate" } } } },
+        "responses": { "200": { "description": "Updated employee" } }
+      },
+      "delete": {
+        "operationId": "deleteEmployee",
+        "summary": "Deactivate an employee (soft delete)",
+        "tags": ["Employees"],
+        "parameters": [{ "name": "employee_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Deactivation result" } }
+      }
+    },
+    "/shifts": {
+      "get": {
+        "operationId": "listShifts",
+        "summary": "List shifts",
+        "description": "Returns shifts with optional filters. Use start_date/end_date to get a 14-day window.",
+        "tags": ["Shifts"],
+        "parameters": [
+          { "name": "start_date", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "end_date",   "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "status",     "in": "query", "schema": { "type": "string", "enum": ["Assigned","Unassigned","Completed","Cancelled"] } },
+          { "name": "department", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "List of shifts with employee info" } }
+      }
+    },
+    "/shifts/auto-assign": {
+      "post": {
+        "operationId": "autoAssignShifts",
+        "summary": "Auto-assign shifts using fair rotation",
+        "description": "Assigns unassigned shifts using fewest-first round-robin. Respects leave, position eligibility (L3 for S1/S5, L2 for S2), and S5→S1 rest constraint.",
+        "tags": ["Rotation"],
+        "parameters": [
+          { "name": "start_date", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "end_date",   "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "overwrite",  "in": "query", "schema": { "type": "boolean", "default": false }, "description": "If true, re-assign already-assigned shifts too (full rebalance)" }
+        ],
+        "responses": { "200": { "description": "Rotation result with counts and per-shift details" } }
+      }
+    },
+    "/shifts/rotation-stats": {
+      "get": {
+        "operationId": "getRotationStats",
+        "summary": "Get per-employee shift-type distribution",
+        "description": "Returns S1/S2/S5 counts per employee for fairness analysis.",
+        "tags": ["Rotation"],
+        "parameters": [
+          { "name": "start_date", "in": "query", "required": true, "schema": { "type": "string", "format": "date" } },
+          { "name": "end_date",   "in": "query", "required": true, "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": { "200": { "description": "Per-employee rotation statistics" } }
+      }
+    },
+    "/shifts/{shift_id}/assign": {
+      "post": {
+        "operationId": "assignShift",
+        "summary": "Assign a shift to an employee",
+        "tags": ["Shifts"],
+        "parameters": [{ "name": "shift_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "employee_id": { "type": "integer" } }, "required": ["employee_id"] } } } },
+        "responses": { "200": { "description": "Updated shift" } }
+      }
+    },
+    "/leaves": {
+      "get": {
+        "operationId": "listLeaves",
+        "summary": "List leave requests",
+        "tags": ["Leaves"],
+        "parameters": [
+          { "name": "status",     "in": "query", "schema": { "type": "string", "enum": ["Pending","Approved","Rejected","Cancelled"] } },
+          { "name": "employee_id","in": "query", "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "List of leave requests with employee info" } }
+      },
+      "post": {
+        "operationId": "createLeave",
+        "summary": "Submit a leave request",
+        "tags": ["Leaves"],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LeaveRequest" } } } },
+        "responses": { "200": { "description": "Created leave request" } }
+      }
+    },
+    "/leaves/{leave_id}/approve": {
+      "post": {
+        "operationId": "approveLeave",
+        "summary": "Approve or reject a leave request",
+        "tags": ["Leaves"],
+        "parameters": [{ "name": "leave_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "properties": { "approved_by": { "type": "integer" }, "status": { "type": "string", "enum": ["Approved","Rejected"] }, "notes": { "type": "string" } }, "required": ["approved_by","status"] } } }
+        },
+        "responses": { "200": { "description": "Updated leave request" } }
+      }
+    },
+    "/ai/narrative": {
+      "get": {
+        "operationId": "getWatsonxNarrative",
+        "summary": "Get watsonx.ai Granite schedule briefing",
+        "description": "Calls IBM watsonx.ai (ibm/granite-13b-instruct-v2) to generate a natural-language manager briefing for the shift schedule. Requires WATSONX_API_KEY and WATSONX_PROJECT_ID configured on the server.",
+        "tags": ["watsonx.ai"],
+        "parameters": [
+          { "name": "start_date", "in": "query", "required": true, "schema": { "type": "string", "format": "date" } },
+          { "name": "end_date",   "in": "query", "required": true, "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Granite narrative result",
+            "content": { "application/json": { "schema": {
+              "type": "object",
+              "properties": {
+                "model":            { "type": "string", "example": "ibm/granite-13b-instruct-v2" },
+                "narrative":        { "type": "string", "description": "Natural-language manager briefing generated by Granite" },
+                "watsonx_enabled":  { "type": "boolean" },
+                "coverage_percentage": { "type": "number" },
+                "error":            { "type": "string", "nullable": true }
+              }
+            } } }
+          }
+        }
+      }
+    },
+    "/ai/optimize": {
+      "get": {
+        "operationId": "optimizeShifts",
+        "summary": "AI shift optimization analysis",
+        "description": "Returns coverage percentage, conflict list (with severity), workload recommendations, and a watsonx.ai Granite narrative.",
+        "tags": ["AI Optimization"],
+        "parameters": [
+          { "name": "start_date", "in": "query", "required": true, "schema": { "type": "string", "format": "date" } },
+          { "name": "end_date",   "in": "query", "required": true, "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": { "200": { "description": "Optimization result with conflicts and recommendations" } }
+      }
+    },
+    "/ai/workload": {
+      "get": {
+        "operationId": "analyzeWorkload",
+        "summary": "Employee workload utilisation analysis",
+        "description": "Returns per-employee hours, shift count, utilisation %, and Optimal/Overworked/Underutilized status.",
+        "tags": ["AI Optimization"],
+        "parameters": [
+          { "name": "start_date", "in": "query", "required": true, "schema": { "type": "string", "format": "date" } },
+          { "name": "end_date",   "in": "query", "required": true, "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": { "200": { "description": "List of employee workload records" } }
+      }
+    },
+    "/audit-logs": {
+      "get": {
+        "operationId": "listAuditLogs",
+        "summary": "List audit log events",
+        "tags": ["Security"],
+        "parameters": [
+          { "name": "resource", "in": "query", "schema": { "type": "string" } },
+          { "name": "action",   "in": "query", "schema": { "type": "string" } },
+          { "name": "limit",    "in": "query", "schema": { "type": "integer", "default": 100 } }
+        ],
+        "responses": { "200": { "description": "List of audit log entries" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Employee": {
+        "type": "object",
+        "properties": {
+          "employee_id":       { "type": "integer" },
+          "name":              { "type": "string" },
+          "email":             { "type": "string" },
+          "phone":             { "type": "string", "nullable": true },
+          "position":          { "type": "string", "description": "L2 or L3" },
+          "department":        { "type": "string" },
+          "employment_type":   { "type": "string" },
+          "hire_date":         { "type": "string" },
+          "is_active":         { "type": "boolean" },
+          "max_hours_per_week":{ "type": "integer" }
+        }
+      },
+      "EmployeeCreate": {
+        "type": "object",
+        "required": ["name","email","position","department","employment_type","hire_date"],
+        "properties": {
+          "name":            { "type": "string" },
+          "email":           { "type": "string", "format": "email" },
+          "phone":           { "type": "string" },
+          "position":        { "type": "string", "enum": ["L2","L3"] },
+          "department":      { "type": "string" },
+          "employment_type": { "type": "string", "enum": ["Full-time","Part-time","Contract"] },
+          "hire_date":       { "type": "string", "format": "date" }
+        }
+      },
+      "EmployeeUpdate": {
+        "type": "object",
+        "properties": {
+          "name":            { "type": "string" },
+          "position":        { "type": "string" },
+          "is_active":       { "type": "boolean" }
+        }
+      },
+      "LeaveRequest": {
+        "type": "object",
+        "required": ["employee_id","leave_type","start_date","end_date"],
+        "properties": {
+          "employee_id": { "type": "integer" },
+          "leave_type":  { "type": "string", "enum": ["Sick","Vacation","Personal","Emergency"] },
+          "start_date":  { "type": "string", "format": "date" },
+          "end_date":    { "type": "string", "format": "date" },
+          "reason":      { "type": "string" }
+        }
+      }
+    }
+  }
+}
